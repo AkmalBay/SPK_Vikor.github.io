@@ -87,7 +87,7 @@ class Kriteria(BaseModel):
     deskripsi: str
 
 class BobotUpdate(BaseModel):
-    kriteria: List[Dict[str, float]]  # [{"kode": "C1", "bobot": 25}, ...]
+    kriteria: List[Dict]  # [{"kode": "C1", "bobot": 25}, ...]
 
 class Penilaian(BaseModel):
     model_config = ConfigDict(extra="ignore")
