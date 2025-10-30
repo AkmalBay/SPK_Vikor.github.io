@@ -470,9 +470,16 @@ async def download_pdf(periode: str, current_user: User = Depends(require_role("
     if not hasil_list:
         raise HTTPException(status_code=404, detail="Hasil perhitungan tidak ditemukan")
     
+    # Get penilaian data
+    penilaian_list = await db.penilaian.find({"periode": periode}, {"_id": 0}).to_list(1000)
+    
+    # Get kriteria
+    kriteria_list = await db.kriteria.find({}, {"_id": 0}).to_list(10)
+    kriteria_dict = {k["kode"]: k for k in kriteria_list}
+    
     # Create PDF
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    doc = SimpleDocTemplate(buffer, pagesize=A4, topMargin=0.5*inch, bottomMargin=0.5*inch)
     elements = []
     styles = getSampleStyleSheet()
     
@@ -483,41 +490,191 @@ async def download_pdf(periode: str, current_user: User = Depends(require_role("
         fontSize=16,
         textColor=colors.HexColor('#1e3a8a'),
         spaceAfter=12,
-        alignment=TA_CENTER
+        alignment=TA_CENTER,
+        fontName='Helvetica-Bold'
     )
     title = Paragraph(f"Laporan Hasil Pemilihan Karyawan Terbaik<br/>Periode: {periode}", title_style)
     elements.append(title)
-    elements.append(Spacer(1, 0.3*inch))
+    elements.append(Spacer(1, 0.2*inch))
     
-    # Table data
-    table_data = [['Ranking', 'Nama Karyawan', 'Nilai Q']]
-    for h in hasil_list:
-        table_data.append([str(h['ranking']), h['nama_karyawan'], f"{h['Q']:.4f}"])
+    # Section 1: Bobot Kriteria
+    section_style = ParagraphStyle(
+        'SectionTitle',
+        parent=styles['Heading2'],
+        fontSize=12,
+        textColor=colors.HexColor('#1e3a8a'),
+        spaceAfter=8,
+        fontName='Helvetica-Bold'
+    )
+    elements.append(Paragraph("1. Bobot Kriteria", section_style))
     
-    # Create table
-    table = Table(table_data, colWidths=[1*inch, 3*inch, 1.5*inch])
-    table.setStyle(TableStyle([
+    # Bobot table
+    bobot_data = [['Kode', 'Nama Kriteria', 'Tipe', 'Bobot']]
+    for k in sorted(kriteria_list, key=lambda x: x['kode']):
+        bobot_data.append([k['kode'], k['nama'], k['tipe'].title(), f"{k['bobot']}%"])
+    
+    bobot_table = Table(bobot_data, colWidths=[0.8*inch, 2.5*inch, 1*inch, 1*inch])
+    bobot_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e3a8a')),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
         ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, 0), 12),
-        ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+        ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#f1f5f9')),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey)
+    ]))
+    elements.append(bobot_table)
+    elements.append(Spacer(1, 0.2*inch))
+    
+    # Section 2: Data Penilaian Karyawan
+    elements.append(Paragraph("2. Data Penilaian Karyawan", section_style))
+    
+    # Penilaian table
+    penilaian_data = [['Nama Karyawan', 'C1', 'C2', 'C3', 'C4']]
+    karyawan_map = {}
+    for p in penilaian_list:
+        karyawan = await db.karyawan.find_one({"id": p["karyawan_id"]}, {"_id": 0})
+        if karyawan:
+            karyawan_map[p["karyawan_id"]] = karyawan["nama_karyawan"]
+            penilaian_data.append([
+                karyawan["nama_karyawan"],
+                str(p["C1_value"]),
+                str(p["C2_value"]),
+                str(p["C3_value"]),
+                str(p["C4_value"])
+            ])
+    
+    penilaian_table = Table(penilaian_data, colWidths=[2*inch, 0.8*inch, 0.8*inch, 0.8*inch, 0.8*inch])
+    penilaian_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e3a8a')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+        ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+        ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#f1f5f9')),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey)
+    ]))
+    elements.append(penilaian_table)
+    elements.append(Spacer(1, 0.2*inch))
+    
+    # Section 3: Hasil Perhitungan VIKOR
+    elements.append(Paragraph("3. Hasil Perhitungan VIKOR", section_style))
+    
+    text_style = ParagraphStyle(
+        'NormalText',
+        parent=styles['Normal'],
+        fontSize=9,
+        spaceAfter=6
+    )
+    elements.append(Paragraph("Nilai S (Weighted Sum), R (Max Weighted), dan Q (Compromise):", text_style))
+    
+    # Perhitungan table
+    perhitungan_data = [['Nama Karyawan', 'S', 'R', 'Q', 'Ranking']]
+    for h in hasil_list:
+        perhitungan_data.append([
+            h['nama_karyawan'],
+            f"{h['S']:.4f}",
+            f"{h['R']:.4f}",
+            f"{h['Q']:.4f}",
+            str(h['ranking'])
+        ])
+    
+    perhitungan_table = Table(perhitungan_data, colWidths=[2*inch, 1*inch, 1*inch, 1*inch, 0.8*inch])
+    perhitungan_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e3a8a')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+        ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+        ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#f1f5f9')),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+        ('BACKGROUND', (0, 1), (-1, 1), colors.HexColor('#fef08a'))
+    ]))
+    elements.append(perhitungan_table)
+    elements.append(Spacer(1, 0.15*inch))
+    
+    # Penjelasan metode
+    note_style = ParagraphStyle(
+        'Note',
+        parent=styles['Normal'],
+        fontSize=8,
+        textColor=colors.grey,
+        spaceAfter=4
+    )
+    elements.append(Paragraph("<b>Keterangan:</b>", note_style))
+    elements.append(Paragraph("• Nilai Q yang lebih kecil menunjukkan karyawan yang lebih baik (compromise solution)", note_style))
+    elements.append(Paragraph("• Metode VIKOR menggunakan parameter v = 0.5 (balanced strategy)", note_style))
+    elements.append(Spacer(1, 0.2*inch))
+    
+    # Section 4: Hasil Akhir & Kesimpulan
+    elements.append(Paragraph("4. Hasil Akhir Ranking", section_style))
+    
+    # Final ranking table
+    final_data = [['Ranking', 'Nama Karyawan', 'Nilai Q']]
+    for h in hasil_list[:10]:  # Top 10
+        final_data.append([str(h['ranking']), h['nama_karyawan'], f"{h['Q']:.4f}"])
+    
+    final_table = Table(final_data, colWidths=[1*inch, 3*inch, 1.5*inch])
+    final_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e3a8a')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 10),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
         ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+        ('BACKGROUND', (0, 1), (-1, 1), colors.HexColor('#fef08a')),
         ('GRID', (0, 0), (-1, -1), 1, colors.black)
     ]))
+    elements.append(final_table)
+    elements.append(Spacer(1, 0.2*inch))
     
-    elements.append(table)
+    # Kesimpulan
+    elements.append(Paragraph("5. Kesimpulan", section_style))
+    
+    kesimpulan_style = ParagraphStyle(
+        'Kesimpulan',
+        parent=styles['Normal'],
+        fontSize=10,
+        spaceAfter=6,
+        alignment=TA_LEFT
+    )
+    
+    if hasil_list:
+        winner = hasil_list[0]
+        kesimpulan_text = f"""
+        Berdasarkan hasil perhitungan menggunakan metode VIKOR (VlseKriterijumska Optimizacija I Kompromisno Resenje) 
+        untuk periode {periode}, karyawan terbaik adalah <b>{winner['nama_karyawan']}</b> dengan nilai Q sebesar {winner['Q']:.4f}.
+        <br/><br/>
+        Pemilihan ini didasarkan pada evaluasi terhadap 4 kriteria utama:
+        <br/>• C1 (Absensi) dengan bobot {kriteria_dict['C1']['bobot']}%
+        <br/>• C2 (Kualitas Hasil Kerja) dengan bobot {kriteria_dict['C2']['bobot']}%
+        <br/>• C3 (Kedisiplinan Waktu) dengan bobot {kriteria_dict['C3']['bobot']}%
+        <br/>• C4 (Sikap & Kerjasama Tim) dengan bobot {kriteria_dict['C4']['bobot']}%
+        <br/><br/>
+        Metode VIKOR memberikan solusi kompromi dengan mempertimbangkan kepentingan mayoritas (utility maksimum) 
+        dan penyesalan minimum dari lawan. Karyawan dengan ranking tertinggi menunjukkan performa terbaik 
+        secara keseluruhan berdasarkan kriteria yang telah ditetapkan.
+        """
+        elements.append(Paragraph(kesimpulan_text, kesimpulan_style))
+    
     elements.append(Spacer(1, 0.3*inch))
     
     # Footer info
-    info_style = ParagraphStyle(
-        'Info',
+    footer_style = ParagraphStyle(
+        'Footer',
         parent=styles['Normal'],
-        fontSize=10,
-        textColor=colors.grey
+        fontSize=8,
+        textColor=colors.grey,
+        alignment=TA_CENTER
     )
-    footer = Paragraph(f"Laporan dibuat pada: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')} UTC", info_style)
+    elements.append(Paragraph("―――――――――――――――――――――――――――――――――――――――――――", footer_style))
+    footer = Paragraph(f"Laporan dibuat pada: {datetime.now(timezone.utc).strftime('%d %B %Y, %H:%M:%S')} UTC<br/>Sistem Pendukung Keputusan - SPK VIKOR", footer_style)
     elements.append(footer)
     
     doc.build(elements)
