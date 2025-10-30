@@ -236,10 +236,10 @@ class SPKVikorAPITester:
             # Test update bobot
             bobot_data = {
                 "kriteria": [
-                    {"kode": "C1", "bobot": 30},
-                    {"kode": "C2", "bobot": 25},
-                    {"kode": "C3", "bobot": 25},
-                    {"kode": "C4", "bobot": 20}
+                    {"kode": "C1", "bobot": 30.0},
+                    {"kode": "C2", "bobot": 25.0},
+                    {"kode": "C3", "bobot": 25.0},
+                    {"kode": "C4", "bobot": 20.0}
                 ]
             }
             
