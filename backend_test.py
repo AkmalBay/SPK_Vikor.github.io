@@ -255,10 +255,10 @@ class SPKVikorAPITester:
             # Test invalid bobot (not 100%)
             invalid_bobot = {
                 "kriteria": [
-                    {"kode": "C1", "bobot": 30},
-                    {"kode": "C2", "bobot": 25},
-                    {"kode": "C3", "bobot": 25},
-                    {"kode": "C4", "bobot": 15}  # Total = 95%
+                    {"kode": "C1", "bobot": 30.0},
+                    {"kode": "C2", "bobot": 25.0},
+                    {"kode": "C3", "bobot": 25.0},
+                    {"kode": "C4", "bobot": 15.0}  # Total = 95%
                 ]
             }
             
