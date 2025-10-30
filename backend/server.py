@@ -505,7 +505,7 @@ async def download_pdf(periode: str, current_user: User = Depends(require_role("
         ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
         ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
         ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ])]
+    ]))
     
     elements.append(table)
     elements.append(Spacer(1, 0.3*inch))
