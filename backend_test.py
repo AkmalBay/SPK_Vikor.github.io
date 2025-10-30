@@ -409,7 +409,7 @@ class SPKVikorAPITester:
             "PUT",
             "kriteria/bobot",
             403,
-            data={"kriteria": [{"kode": "C1", "bobot": 25}]},
+            data={"kriteria": [{"kode": "C1", "bobot": 25.0}]},
             headers=admin_headers
         )
         
